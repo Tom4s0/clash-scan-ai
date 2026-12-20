@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clash Scan AI</title>
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #131724;
+      --panel-2: #191f30;
+      --border: #283049;
+      --text: #eef2ff;
+      --muted: #9aa6c7;
+      --accent: #7c5cff;
+      --accent-2: #38bdf8;
+      --danger: #ff5c77;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .app {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 18px;
+    }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+    h1, h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--panel-2);
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: rgba(124, 92, 255, 0.12); }
+    .dropzone small { color: var(--muted); display: block; margin-top: 6px; }
+    .canvas-wrap {
+      position: relative;
+      margin-top: 14px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #07090f;
+      display: none;
+    }
+    .canvas-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 540px;
+      object-fit: contain;
+    }
+    .clock-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+    }
+    .clock-ring {
+      position: absolute;
+      width: 78%;
+      aspect-ratio: 1 / 1;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(56, 189, 248, 0.85);
+      border-radius: 50%;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.25) inset;
+    }
+    .clock-hour {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: rgba(11, 13, 20, 0.88);
+      color: #fff;
+      border: 1px solid rgba(56, 189, 248, 0.7);
+      border-radius: 8px;
+      padding: 2px 7px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .ctrl {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    select, button {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .btn-primary {
+      margin-top: 14px;
+      background: linear-gradient(135deg, var(--accent), #5b3df5);
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { cursor: pointer; }
+    .status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 20px; }
+    .status.err { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    .result-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      min-height: 260px;
+      white-space: pre-wrap;
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <section class="card">
+      <h1>1. Screenshot da base &amp; relógio</h1>
+      <div class="dropzone" id="dropzone">
+        <strong>Clica ou arrasta um screenshot da base inimiga para aqui</strong>
+        <small>PNG, JPG ou WebP — qualquer tamanho (comprimido automaticamente antes do envio)</small>
+        <input type="file" id="fileInput" accept="image/*" hidden />
+      </div>
+
+      <div class="canvas-wrap" id="canvasWrap">
+        <img id="previewImg" alt="Base do Clash of Clans" />
+        <div class="clock-overlay" id="clockOverlay">
+          <div class="clock-ring" id="clockRing"></div>
+        </div>
+      </div>
+
+      <div class="controls" id="clockControls" style="display: none;">
+        <label class="ctrl">Tamanho do relógio
+          <input type="range" id="sizeSlider" min="40" max="98" value="78" />
+        </label>
+        <label class="ctrl">Posição Horizontal (X)
+          <input type="range" id="xSlider" min="20" max="80" value="50" />
+        </label>
+        <label class="ctrl">Posição Vertical (Y)
+          <input type="range" id="ySlider" min="20" max="80" value="50" />
+        </label>
+        <label class="ctrl">Visibilidade do relógio
+          <button type="button" class="btn-secondary" id="toggleClockBtn">Esconder relógio</button>
+        </label>
+      </div>
+
+      <div class="controls">
+        <label class="ctrl">Nível do TH (opcional)
+          <select id="thSelect">
+            <option value="auto">Detetar automaticamente</option>
+            <option value="TH17">TH 17</option>
+            <option value="TH16">TH 16</option>
+            <option value="TH15">TH 15</option>
+            <option value="TH14">TH 14</option>
+            <option value="TH13">TH 13</option>
+            <option value="TH12">TH 12</option>
+          </select>
+        </label>
+        <label class="ctrl">Estilo de ataque (opcional)
+          <select id="styleSelect">
+            <option value="best">Melhor estratégia recomendada</option>
+            <option value="air">Ataque Aéreo (Dragões / Balões)</option>
+            <option value="ground">Ataque Terrestre (Root Riders / Híbrido)</option>
+            <option value="qc">Queen Charge / Super Arqueiras</option>
+          </select>
+        </label>
+      </div>
+
+      <button type="button" class="btn-primary" id="analyzeBtn" disabled>Analisar Base com IA</button>
+      <div class="status" id="statusMsg"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Estratégia</h2>
+      <div class="toolbar">
+        <button type="button" class="btn-secondary" id="speakBtn" disabled>Ouvir estratégia</button>
+      </div>
+      <div class="result-box" id="resultBox">Carrega uma imagem de base e clica em Analisar Base com IA. O relógio tático só aparece depois de a análise terminar.</div>
+    </section>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const canvasWrap = document.getElementById('canvasWrap');
+    const previewImg = document.getElementById('previewImg');
+    const clockOverlay = document.getElementById('clockOverlay');
+    const clockRing = document.getElementById('clockRing');
+    const clockControls = document.getElementById('clockControls');
+    const sizeSlider = document.getElementById('sizeSlider');
+    const xSlider = document.getElementById('xSlider');
+    const ySlider = document.getElementById('ySlider');
+    const toggleClockBtn = document.getElementById('toggleClockBtn');
+    const thSelect = document.getElementById('thSelect');
+    const styleSelect = document.getElementById('styleSelect');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const speakBtn = document.getElementById('speakBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    const resultBox = document.getElementById('resultBox');
+
+    let currentFile = null;
+    let clockVisibleAfterAnalysis = false;
+
+    function buildClockLabels() {
+      clockRing.querySelectorAll('.clock-hour').forEach(el => el.remove());
+      for (let h = 1; h <= 12; h++) {
+        const angle = ((h - 3) * 30) * (Math.PI / 180);
+        const radiusPct = 50;
+        const x = 50 + radiusPct * Math.cos(angle);
+        const y = 50 + radiusPct * Math.sin(angle);
+        const badge = document.createElement('div');
+        badge.className = 'clock-hour';
+        badge.textContent = h + 'h';
+        badge.style.left = x + '%';
+        badge.style.top = y + '%';
+        clockRing.appendChild(badge);
+      }
+    }
+
+    function updateClock() {
+      clockRing.style.width = sizeSlider.value + '%';
+      clockRing.style.left = xSlider.value + '%';
+      clockRing.style.top = ySlider.value + '%';
+    }
+
+    function setClockVisibility(show) {
+      clockVisibleAfterAnalysis = show;
+      clockOverlay.style.display = show ? 'block' : 'none';
+      toggleClockBtn.textContent = show ? 'Esconder relógio' : 'Mostrar relógio';
+    }
+
+    buildClockLabels();
+    updateClock();
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+    });
+
+    function handleFile(file) {
+      currentFile = file;
+      const url = URL.createObjectURL(file);
+      previewImg.src = url;
+      canvasWrap.style.display = 'block';
+      setClockVisibility(false);
+      clockControls.style.display = 'none';
+      analyzeBtn.disabled = false;
+      speakBtn.disabled = true;
+      statusMsg.className = 'status';
+      statusMsg.textContent = 'Imagem carregada (' + (file.size / 1024 / 1024).toFixed(2) + ' MB). Clica em Analisar Base com IA.';
+      resultBox.textContent = 'Base pronta. O relógio só aparecerá após a IA concluir a análise.';
+    }
+
+    async function prepareImagePayload(file) {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = dataUrl;
+      });
+
+      const maxDim = 1600;
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      let quality = 0.82;
+      let compressedUrl = canvas.toDataURL('image/jpeg', quality);
+      while (compressedUrl.length > 2600000 && quality > 0.35) {
+        quality -= 0.12;
+        compressedUrl = canvas.toDataURL('image/jpeg', quality);
+      }
+
+      const match = compressedUrl.match(/^data:([^;]+);base64,(.+)$/);
+      return {
+        mimeType: match ? match[1] : 'image/jpeg',
+        imageBase64: match ? match[2] : ''
+      };
+    }
+
+    [sizeSlider, xSlider, ySlider].forEach(s => s.addEventListener('input', updateClock));
+    toggleClockBtn.addEventListener('click', () => setClockVisibility(!clockVisibleAfterAnalysis));
+
+    analyzeBtn.addEventListener('click', async () => {
+      if (!currentFile) return;
+      analyzeBtn.disabled = true;
+      setClockVisibility(false);
+      clockControls.style.display = 'none';
+      statusMsg.className = 'status';
+      statusMsg.textContent = 'A comprimir imagem e a analisar base com IA...';
+
+      try {
+        const payload = await prepareImagePayload(currentFile);
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: payload.imageBase64,
+            mimeType: payload.mimeType,
+            thLevel: thSelect.value,
+            style: styleSelect.value
+          })
+        });
+
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(rawText.slice(0, 200) || ('Erro HTTP ' + res.status));
+        }
+
+        if (!res.ok) {
+          throw new Error(data.error || data.message || ('Erro HTTP ' + res.status));
+        }
+
+        const formatted = data.strategy
+          || [
+              data.composition ? 'Composição: ' + JSON.stringify(data.composition, null, 2) : '',
+              data.plan ? 'Plano: ' + (Array.isArray(data.plan) ? data.plan.join('\n') : data.plan) : '',
+              rawText
+            ].filter(Boolean).join('\n\n');
+
+        resultBox.textContent = formatted;
+        speakBtn.disabled = false;
+        clockControls.style.display = 'grid';
+        setClockVisibility(true);
+        updateClock();
+        statusMsg.className = 'status ok';
+        statusMsg.textContent = 'Análise concluída! Relógio tático ativado.';
+      } catch (err) {
+        statusMsg.className = 'status err';
+        statusMsg.textContent = err.message || 'Falha na análise.';
+      } finally {
+        analyzeBtn.disabled = false;
+      }
+    });
+
+    speakBtn.addEventListener('click', () => {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(resultBox.textContent);
+      utter.lang = 'pt-PT';
+      window.speechSynthesis.speak(utter);
+    });
+  </script>
+</body>
+</html>
